@@ -109,4 +109,4 @@ Source hashes describe the reconstruction baseline, before explicitly reviewed b
 
 The deployed feature branch is the source base. Two old direct-Ollama fallback addresses are expressed as localhost defaults using the existing OLLAMA_URL override; deployment must continue supplying its private configuration. This repository is source-only in this candidate and its deployed SDK/launchers are unchanged.
 
-Canonical plan: [runner roadmap](https://github.com/bojinda/aihub-gpu-runner/blob/codex/production-reliability-source-20261111/roadmap.md).
+Canonical plan: [runner roadmap](https://github.com/bojinda/aihub-gpu-runner/blob/codex/production-reliability-candidate-20261111/roadmap.md).
