@@ -35,7 +35,7 @@ def main() -> int:
     suggest.add_argument("--speaker-review-window", type=int, help="Select an overlapping discovery window (default 0)")
     suggest.add_argument("--reduce-model", help="Meeting model override; otherwise use existing meeting environment defaults")
     suggest.add_argument("--reduce-num-ctx", type=int)
-    suggest.add_argument("--ollama-url", default=os.environ.get("OLLAMA_URL", "http://192.168.0.105:11434"))
+    suggest.add_argument("--ollama-url", default=os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434"))
     approve = commands.add_parser("approve", help="Merge only explicitly selected suggestions into approved aliases")
     approve.add_argument("transcript_dir", type=Path)
     approve.add_argument("--suggestions", type=Path)

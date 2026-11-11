@@ -240,7 +240,7 @@ def main(default_profile: str | None = None, *, _args=None, _summary_dir=None, _
     )
     parser.add_argument(
         "--ollama-url",
-        default=os.environ.get("OLLAMA_URL", "http://192.168.0.105:11434"),
+        default=os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434"),
         help="Base URL for Ollama.",
     )
     parser.add_argument(
