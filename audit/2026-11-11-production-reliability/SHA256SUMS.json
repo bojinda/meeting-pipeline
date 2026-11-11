@@ -1,4 +1,5 @@
 {
+  ".gitattributes": "8168e2543bd557f46635b2a98b19062e6cf1cb3059c738d5160fe5f6d660f53e",
   "DEPLOYED-MANIFEST.json": "96f67a485dbbf7b5d6f61d832c8c99d34b7d0e091f0eb713478840fbf826ea8f",
   "diffs/bin__ollama_session_summary.py.patch": "e1ea0a05c159410d6cd8fb098a5995255ca738bd112c794564eff7fdbbe835cd",
   "diffs/bin__postprocess-lesson.sh.patch": "85b7bb54859bc055443476dc7af59cf2aee181b83d6b981bdc9fc5c4ded753ba",
