@@ -102,12 +102,24 @@ class GPULockTests(unittest.TestCase):
         first, _, release = self.holding_job(resource)
         second_ready = self.root / "second-ready"
         second = self.launch(resource, f"from pathlib import Path; Path({str(second_ready)!r}).write_text('acquired')")
-        time.sleep(0.15)
+        # Prove the second launcher reached admission before releasing the
+        # first. A fixed sleep can pass serialization without observing actual
+        # contention on a slow or busy CPU-only qualification host.
+        import select
+        deadline = time.monotonic() + 2
+        logs = ""
+        while "Waiting for" not in logs:
+            ready, _, _ = select.select([second.stderr], [], [], max(0, deadline-time.monotonic()))
+            self.assertTrue(ready, "second launcher did not reach admission")
+            line = second.stderr.readline()
+            self.assertTrue(line, "second launcher exited before admission wait")
+            logs += line
         self.assertFalse(second_ready.exists())
         self.assertIsNone(second.poll())
         release.touch()
         self.assertEqual(first.communicate(timeout=3)[0], "")
-        _, logs = second.communicate(timeout=3)
+        _, remaining_logs = second.communicate(timeout=3)
+        logs += remaining_logs
         self.assertEqual(second.returncode, 0)
         self.assertTrue(second_ready.exists())
         self.assertIn("Waiting for", logs)
