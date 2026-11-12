@@ -45,7 +45,7 @@ _aihub_gpu_lock_main() {
   # the foreground process group, and retains uncertain ownership on exit.
   # Install startup signal exit codes before importing the runner. Its host
   # supervisor replaces these handlers once it can persist interrupted work.
-  exec "${AIHUB_GPU_RUNNER_PYTHON:-python3}" -c 'import signal,sys,runpy; signal.signal(signal.SIGINT,lambda n,f:sys.exit(128+n)); signal.signal(signal.SIGTERM,lambda n,f:sys.exit(128+n)); runpy.run_module("aihub_gpu_runner.host_stage",run_name="__main__")' "$@"
+  exec "${AIHUB_GPU_RUNNER_PYTHON:-python3}" -c 'import signal,sys; signal.signal(signal.SIGINT,lambda n,f:sys.exit(128+n)); signal.signal(signal.SIGTERM,lambda n,f:sys.exit(128+n)); import aihub_gpu_runner.host_stage as h; getattr(h,"PROTOCOL_VERSION",None)==2 or sys.exit("generation-aware host SDK2 required"); sys.exit(h.main())' "$@"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
