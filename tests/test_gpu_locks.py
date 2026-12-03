@@ -305,7 +305,9 @@ gate=control/(profile+'-'+stage+'-hold')
 while gate.exists(): time.sleep(.01)
 time.sleep(.05)
 if stage=='whisper':
-    out=pathlib.Path(args[args.index('--output_dir')+1]);out.mkdir(parents=True,exist_ok=True);(out/'transcript.json').write_text('{"segments":[]}')
+    out=pathlib.Path(args[args.index('--output_dir')+1])
+    out.mkdir(parents=True,exist_ok=True)
+    (out/(recording.stem+'.json')).write_text('{"segments":[]}')
 log('end')
 sys.exit(int(os.environ.get('GPU_TEST_'+stage.upper()+'_EXIT','0')))
 '''

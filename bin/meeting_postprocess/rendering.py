@@ -3,6 +3,15 @@
 import re
 
 
+_MARKDOWN_PUNCTUATION = str.maketrans({char: "\\" + char for char in "\\&#<>*_[]|~`"})
+
+
+def markdown_text(text: str) -> str:
+    """Render a plain-text field without letting it create Markdown structure."""
+    text = text.strip().translate(_MARKDOWN_PUNCTUATION)
+    return re.sub(r"^(\d{1,9})?([-+.)=])", r"\1\\\2", text)
+
+
 _CHUNK_REFERENCE = re.compile(
     r"\b(?:(?:from|see|per)\s+)?(?:(?:source[ _-]+)?chunks?(?:[ _-]+(?:ids?|labels?))?|source[ _-]+ids?)"
     r"\s*[:=#-]?\s*(?:chunk-)?\d+(?:\.\d+)*(?:\s*(?:,|and|&)\s*(?:\d+(?:\.\d+)*))*\b",

@@ -29,6 +29,7 @@ source "$BASE_DIR/bin/with-gpu-lock.sh"
 
 BASE="$(basename "$INPUT" .wav)"
 OUTDIR="$OUT_ROOT/$BASE"
+TRANSCRIPT_JSON="$OUTDIR/$BASE.json"
 mkdir -p "$OUTDIR" "$LOG_ROOT"
 
 LOGFILE="$OUTDIR/whisperx.log"
@@ -87,7 +88,7 @@ if AIHUB_GPU_STAGE_INPUT="$INPUT" AIHUB_GPU_STAGE_SETTINGS_FILE="$CONFIG_FILE" a
   } >> "$STATUSFILE"
 
   if [ "$DELETE_SOURCE_AUDIO_AFTER_TRANSCRIPTION" = "1" ]; then
-    if ls "$OUTDIR"/*.json >/dev/null 2>&1; then
+    if [ -s "$TRANSCRIPT_JSON" ]; then
       if [ -f "$INPUT" ]; then
         rm -f -- "$INPUT"
         echo "Source audio deleted after transcription: yes" >> "$STATUSFILE"
@@ -101,20 +102,21 @@ if AIHUB_GPU_STAGE_INPUT="$INPUT" AIHUB_GPU_STAGE_SETTINGS_FILE="$CONFIG_FILE" a
     echo "Source audio deleted after transcription: no" >> "$STATUSFILE"
   fi
 
-  LATEST_JSON="$(ls -t "$OUTDIR"/*.json 2>/dev/null | head -n 1)"
-  if [ -n "$LATEST_JSON" ]; then
-    if python "$BASE_DIR/bin/transcript_chunker.py" "$LATEST_JSON" \
-        --target-words "${TRANSCRIPT_CHUNK_TARGET_WORDS:-1400}" \
-        --max-words "${TRANSCRIPT_CHUNK_MAX_WORDS:-2200}" >> "$LOGFILE" 2>&1; then
-      echo "Chunking: yes" >> "$STATUSFILE"
-    else
-      echo "Chunking: failed" >> "$STATUSFILE"
-    fi
-  else
+  if [ ! -s "$TRANSCRIPT_JSON" ]; then
     echo "Chunking: no JSON found" >> "$STATUSFILE"
+    exit 1
+  fi
+  if python "$BASE_DIR/bin/transcript_chunker.py" "$TRANSCRIPT_JSON" \
+      --target-words "${TRANSCRIPT_CHUNK_TARGET_WORDS:-1400}" \
+      --max-words "${TRANSCRIPT_CHUNK_MAX_WORDS:-2200}" >> "$LOGFILE" 2>&1; then
+    echo "Chunking: yes" >> "$STATUSFILE"
+  else
+    CHUNK_STATUS=$?
+    echo "Chunking: failed" >> "$STATUSFILE"
+    exit "$CHUNK_STATUS"
   fi
 
-  if [ -f "$OUTDIR/chunks_out/transcript_chunks.jsonl" ]; then
+  if [ -s "$OUTDIR/chunks_out/transcript_chunks.jsonl" ]; then
     NOTES_OPTIONS=(--meeting-notes --no-meeting-notes-only)
     if [ -n "${MEETING_NOTES_DUAL_GPU_TARGET:-meeting-dual}" ]; then
       NOTES_OPTIONS+=(--dual-gpu-target "${MEETING_NOTES_DUAL_GPU_TARGET:-meeting-dual}")

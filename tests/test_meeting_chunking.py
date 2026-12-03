@@ -321,12 +321,10 @@ class GroupingTests(unittest.TestCase):
             chunking.apply_plan(plan, rows, {"synthetic": "source"}, chunking.counter(), lambda r: prompt(r) + "changed", SYSTEM, "synthetic", 32768)
 
     def test_experimental_map_generation_limit_is_not_accepted_as_complete_summary(self):
-        data = {"response": "incomplete map", "done_reason": "length", "eval_count": 4096}
+        data = {"response": "incomplete map", "done": True, "done_reason": "stop", "eval_count": 4096}
         with patch.object(engine, "managed_generate", return_value=data):
-            with self.assertRaisesRegex(ValueError, "experimental_map_generation_limit"):
+            with self.assertRaisesRegex(ValueError, "ollama_generation_limit"):
                 engine.call_ollama("http://localhost:11434", "synthetic", "source", num_predict=4096)
-            # Omitted experiment reserve preserves the established default API.
-            self.assertEqual(engine.call_ollama("http://localhost:11434", "synthetic", "source"), "incomplete map")
 
     def test_saved_tokenizer_truncation_is_disabled(self):
         class Tokenizer:

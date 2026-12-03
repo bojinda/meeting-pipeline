@@ -89,7 +89,7 @@ segments = [
  {'speaker':'SPEAKER_00','text':"Okay guys, I think we will get started here.",'start':0,'end':2},
  {'speaker':'SPEAKER_01','text':"Staffing remains unresolved.",'start':2,'end':4},
  {'speaker':'SPEAKER_01','text':"Redact the following. PRIVATE_SECRET. End redaction.",'start':4,'end':6}]
-(out / 'transcript.json').write_text(json.dumps({'segments':segments}))
+(out / (pathlib.Path(sys.argv[1]).stem + '.json')).write_text(json.dumps({'segments':segments}))
 ''')
         whisper.chmod(0o755)
         python = self.binary / "python"

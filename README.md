@@ -1435,6 +1435,9 @@ possible-person/case wording match also requests confidentiality review rather
 than rejecting impersonal prose such as "Advice was given". Explicit sensitive
 content, unsafe prose, nonexistent/duplicate/nonmeeting references, malformed core
 JSON and absent final answers still stop draft creation with private diagnostics.
+Explicit confidentiality cues flag the cited account for private review. The notes
+projection withholds the whole paragraph when it mixes confidential material with
+other business, so legitimate business in that paragraph may also be omitted.
 A later detailed/recap failure preserves the notes and findings, records the
 failure and returns a nonzero run status. The same three reduction calls are used;
 there is no manually written notes fallback. Actual

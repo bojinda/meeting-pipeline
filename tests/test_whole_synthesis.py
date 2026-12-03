@@ -516,7 +516,7 @@ class WholeSynthesisTests(unittest.TestCase):
                     self.assertEqual(publication_payload(output)["documents"], [])
 
     def test_fallback_usage_callback_records_api_counts_without_changing_response(self):
-        data = {"response": " Model output ", "prompt_eval_count": 34, "eval_count": 12}
+        data = {"response": " Model output ", "done": True, "prompt_eval_count": 34, "eval_count": 12}
         usage = []
         with patch.object(engine.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(data).encode())):
             result = engine.call_ollama("http://localhost", "local", "Synthetic prompt", usage_callback=usage.append)

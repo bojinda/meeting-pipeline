@@ -97,6 +97,10 @@ _CURRENT_DISCUSSION = re.compile(
     re.IGNORECASE,
 )
 _FILLER = re.compile(r"^(?:" + _DISCOURSE + r"[,.]?\s*)+[.!?]?$", re.IGNORECASE)
+_RECAP_NOTES = re.compile(
+    _LEAD_IN + r"(?:i|we)(?:['’]ll| will) (?:go over|read|review) (?:the |our )?"
+    r"(?:last|previous) (?:month|week)['’]s (?:notes|minutes)\b", re.IGNORECASE)
+_RECAP_TIME_ASIDE = re.compile(_LEAD_IN + r"(?:and )?that(?:['’]s| is) today\b", re.IGNORECASE)
 _RECAP_START = re.compile(
     _LEAD_IN + r"(?:"
     r"(?:recap|review|summary) of " + _PREVIOUS_MEETING + r"|"
@@ -170,7 +174,8 @@ class SectionClassifier:
             self.opening_recap_window = False
             self.recap_pending = False
             return self.section, "Explicit current-business boundary"
-        if _RETROSPECTIVE.search(text) or (_FILLER.fullmatch(text) and _RETROSPECTIVE.search(following_text)):
+        if (_RETROSPECTIVE.search(text) or _RECAP_NOTES.search(text)
+                or (_FILLER.fullmatch(text) and _RETROSPECTIVE.search(following_text))):
             self.section = RECAP
             self.business_started = True
             self.recap_pending = False
@@ -183,6 +188,8 @@ class SectionClassifier:
             self.recap_pending = True
             return self.section, "Previous-meeting recap requested; awaiting historical content"
         current_cues = list(_CURRENT_DISCUSSION.finditer(text))
+        if self.section == RECAP and (aside := _RECAP_TIME_ASIDE.search(text)):
+            current_cues = [cue for cue in current_cues if cue.start() >= aside.end()]
         historical_state = self.section == RECAP and _HISTORICAL_CURRENT_STATE.search(text)
         if current_cues and not (historical_state and all(cue[0].casefold() == "currently" for cue in current_cues)):
             self.section = BUSINESS

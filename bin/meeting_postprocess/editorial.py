@@ -18,7 +18,7 @@ from .motions import correct_adjournment_roles
 from .normalization import clean_speaker_annotations, prepare_text, SPEAKER_LABEL
 from .publication import strip_private_references
 from .qa import check_minutes, write_report
-from .rendering import insert_recap, strip_chunk_references
+from .rendering import insert_recap, markdown_text, strip_chunk_references
 from .sections import BUSINESS, ADJOURNMENT, RECAP
 from .speaker_suggestions import write_private_json
 from .editorial_quality import TRACE, review_quality, source_review
@@ -55,6 +55,11 @@ _SENSITIVE = re.compile(
     r"[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?1[ -]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}|"
     r"\b(?:diagnos\w*|surgery|medical history|cancer|medication|home address|"
     r"pay ?stub|employee (?:number|id)|\d+ (?:demerit|discipline) points)\b", re.I)
+_OFF_RECORD = r"off[\s-]+the[\s-]+record\b"
+_CONFIDENTIAL_CUE = re.compile(
+    r"(?:^|[.!?,;:]\s+)(?:(?:just|strictly|speaking)\s+)*" + _OFF_RECORD + r"|"
+    r"\b(?:this|that|it)(?:['’]s| is) (?:confidential\b|not for distribution\b|" + _OFF_RECORD + r")|"
+    r"\bkeep this (?:confidential\b|" + _OFF_RECORD + r")", re.I)
 _IDENTIFYING_CASE = re.compile(r"\b[A-Z][a-z]+(?: [A-Z][a-z]+){0,2} (?:received|was assessed|was given|was disciplined|was diagnosed)\b")
 _ACTION_CUE = re.compile(r"\b(?:I['’]ll|I will|I['’]m (?:going to|gonna)|"
                          r"already|sent|completed|grieving|grievance|should|propos\w*|"
@@ -552,10 +557,12 @@ def triage_register(assessment, records, commitments, source):
 
 
 def _plain(text, *, identity_review=False):
-    if (not _text(text) or "\n" in text or re.search(r"[#<>|`*_]|!\[|\]\(|(?:https?://)", text)
+    if (not _text(text) or re.search(r"[\r\n]|<(?:/?[a-z][\w:-]*(?=[\s/>])[^<>]*>|[!?])"
+                                    r"|!\[|\]\s*[\[(]|\b(?:[a-z][\w+.-]*://|www\.)", text, re.I)
             or SPEAKER_LABEL.search(text) or re.search(r"\b\d+(?:\.\d+)?:L\d+\b", text)):
         raise EditorialFailure("invalid_plain_text")
-    if _SENSITIVE.search(text) or (_IDENTIFYING_CASE.search(text) and not identity_review):
+    if (_SENSITIVE.search(text) or _CONFIDENTIAL_CUE.search(text)
+            or (_IDENTIFYING_CASE.search(text) and not identity_review)):
         raise EditorialFailure("confidential_notes_content")
     return text.strip()
 
@@ -586,7 +593,24 @@ def expand_notes_references(ids, records):
     return expanded
 
 
-def triage_notes(raw):
+def _confidential_source_ranges(records):
+    """Hold the cue and its immediate same-speaker context for private review."""
+    ranges = []
+    for key, row in records.items():
+        if not _CONFIDENTIAL_CUE.search(row["body"]):
+            continue
+        chunk, line = key.rsplit(":L", 1)
+        scope = [key]
+        for number in range(int(line) + 1, int(line) + LOCAL_LINES):
+            adjacent = records.get(f"{chunk}:L{number}")
+            if not adjacent or not row["speaker"] or adjacent["speaker"] != row["speaker"]:
+                break
+            scope.append(adjacent["id"])
+        ranges.append(scope)
+    return ranges
+
+
+def triage_notes(raw, records):
     """Withhold sensitive prose from the notes view; retain it for private review.
 
     This never overrides _plain or approves text. The resulting view must still
@@ -596,11 +620,19 @@ def triage_notes(raw):
     withheld = []
     if not isinstance(selected, dict) or not isinstance(selected.get("concerns"), list):
         return selected, withheld
+    ranges = _confidential_source_ranges(records)
+    private_ids = {key for scope in ranges for key in scope}
+    for scope in ranges:
+        selected["concerns"].append({"category": "confidentiality", "source_ids": scope,
+                                     "text": "Review the scope of the explicit confidentiality cue privately."})
+
     def keep(block, location):
         if not isinstance(block, dict) or set(block) != {"text", "source_ids"}:
             return True  # Existing validation owns malformed inputs.
         try:
             _plain(block["text"], identity_review=True)
+            if private_ids and private_ids.intersection(expand_notes_references(block["source_ids"], records)):
+                raise EditorialFailure("confidential_notes_content")
         except EditorialFailure as exc:
             if str(exc) != "confidential_notes_content":
                 return True
@@ -634,6 +666,7 @@ def validate_notes(raw, records, source, *, reference_changes=None):
         raise EditorialFailure("invalid_notes_schema")
     if not _list(raw["concerns"]):
         raise EditorialFailure("invalid_review_flags")
+    private_ids = {key for scope in _confidential_source_ranges(records) for key in scope}
     changes = [] if reference_changes is None else reference_changes
     def references(ids, sections, location):
         # Existing meeting IDs are required. Previous/current labels can be
@@ -675,6 +708,8 @@ def validate_notes(raw, records, source, *, reference_changes=None):
         # explicit sensitive-content and unsafe-prose checks remain blocking.
         _plain(value["text"], identity_review=True)
         refs = references(value["source_ids"], {RECAP} if historical else {BUSINESS, ADJOURNMENT}, location)
+        if any(row["id"] in private_ids for row in refs):
+            raise EditorialFailure("confidential_notes_content")
         # These deterministic repairs use the same explicit motion evidence as
         # detailed minutes. Plain prose remains subject to operator fact review.
         return {**value, "source_ids": [r["id"] for r in refs], "text": correct_adjournment_roles(value["text"], source),
@@ -730,17 +765,17 @@ def render_notes(notes, register):
     if notes.get("reference_findings"):
         lines += ["Source citations require review; see the private operator checklist before distribution.", ""]
     lines += ["## Meeting Highlights", ""]
-    lines += ["- " + b["text"] for b in notes["highlights"]] or ["None noted."]
+    lines += ["- " + markdown_text(b["text"]) for b in notes["highlights"]] or ["None noted."]
     lines += ["", "## Previous-meeting context", ""]
-    lines += [b["text"] + "\n" for b in notes["previous_context"]] or ["No previous-meeting context included.\n"]
+    lines += [markdown_text(b["text"]) + "\n" for b in notes["previous_context"]] or ["No previous-meeting context included.\n"]
     for issue in notes["issues"]:
-        lines += ["## " + issue["heading"], ""]
-        lines += [b["text"] + "\n" for b in issue["paragraphs"]]
+        lines += ["## " + markdown_text(issue["heading"]), ""]
+        lines += [markdown_text(b["text"]) + "\n" for b in issue["paragraphs"]]
     lines += ["## Recorded motions and decisions", ""]
-    lines += [b["text"] + "\n" for b in notes["motions"]] or ["No supported motions or decisions recorded.\n"]
+    lines += [markdown_text(b["text"]) + "\n" for b in notes["motions"]] or ["No supported motions or decisions recorded.\n"]
     lines += ["## Recorded Undertakings", "", undertaking_table(register), "",
               "Reported outside undertakings, existing casework, proposals and completed work remain separate from division assignments.", "", "## Unresolved Matters", ""]
-    lines += [b["text"] + "\n" for b in notes["unresolved"]] or ["None noted.\n"]
+    lines += [markdown_text(b["text"]) + "\n" for b in notes["unresolved"]] or ["None noted.\n"]
     return "\n".join(lines).strip() + "\n"
 
 
@@ -973,7 +1008,7 @@ def run(directory, chunks, combined, current, recap, commitments, context, alias
             proposed_notes = json.loads(raw["notes"])
         except json.JSONDecodeError:
             raise EditorialFailure("editorial_notes_invalid_json") from None
-        proposed_notes, withheld_notes = triage_notes(proposed_notes)
+        proposed_notes, withheld_notes = triage_notes(proposed_notes, visible)
         reference_changes.extend(withheld_notes)
         try:
             notes = validate_notes(proposed_notes, visible, source, reference_changes=reference_changes)

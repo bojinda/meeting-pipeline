@@ -196,10 +196,10 @@ class EditorialTests(unittest.TestCase):
         sent = ed.register_input(self.records, self.commitments, [])
         self.assertFalse(any(r["id"] == "2:L1" for r in sent))
 
-    def test_confidentiality_and_unsupported_decorations_fail_closed(self):
+    def test_confidentiality_and_unsafe_markup_fail_closed(self):
         for content in ("Contact morgan@example.invalid.", "Call 416-555-0100.",
                         "Taylor was diagnosed yesterday.", "Medical history discussed.",
-                        "## Important Notes", "<script>bad</script>",
+                        "<script>bad</script>",
                         "SPEAKER_03 spoke.", "See 3:L1."):
             notes = copy.deepcopy(self.notes)
             notes["issues"][0]["paragraphs"][0]["text"] = content
@@ -321,8 +321,8 @@ class EditorialTests(unittest.TestCase):
                     mocked.assert_not_called()
 
     def test_structured_generation_limit_is_not_accepted_even_with_valid_json(self):
-        with patch.object(engine, "managed_generate", return_value={"response": '{"items":[]}', "done_reason": "length"}):
-            with self.assertRaisesRegex(ValueError, "editorial_generation_limit"):
+        with patch.object(engine, "managed_generate", return_value={"response": '{"items":[]}', "done": True, "done_reason": "length"}):
+            with self.assertRaisesRegex(ValueError, "ollama_generation_limit"):
                 engine.call_ollama("http://unused", "synthetic", "synthetic", response_format="json")
 
     def test_existing_runner_uses_three_reductions_and_redacted_source_only(self):

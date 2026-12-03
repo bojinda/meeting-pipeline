@@ -248,6 +248,19 @@ class SectionTests(unittest.TestCase):
         self.assertEqual([r["meeting_section"] for r in rows], [RECAP, BUSINESS])
         self.assertIn("deadline is Friday", rows[1]["text"])
 
+    def test_reading_last_months_notes_keeps_today_aside_in_recap(self):
+        rows = prepare_chunks([chunk(
+            "[Chair] Okay, let's get started. I'll go over our last month's notes before the reports. "
+            "First up, the depot reported a ventilation concern. "
+            "The training date was set at the last meeting. That's today, in the main hall. "
+            "The old request was still open. Okay, we'll move right along. "
+            "The first officer will report on today's roster."
+        )], {})
+        self.assertEqual([row["meeting_section"] for row in rows], [BUSINESS, RECAP, BUSINESS])
+        self.assertIn("That's today, in the main hall.", rows[1]["text"])
+        self.assertIn("The old request was still open.", rows[1]["text"])
+        self.assertIn("today's roster", rows[2]["text"])
+
     def test_recap_persists_without_past_tense_or_with_task_wording(self):
         rows = prepare_chunks([chunk("[SPEAKER_00] At the previous meeting, we discussed the deadline.\n[SPEAKER_01] The deadline is Friday. We need a new budget. I will send the old report.\n[SPEAKER_00] Next item on the agenda: the current budget.")], {})
         self.assertEqual([r["meeting_section"] for r in rows], [RECAP, BUSINESS])

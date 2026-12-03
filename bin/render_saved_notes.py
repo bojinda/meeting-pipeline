@@ -73,8 +73,8 @@ def render(manifest_path, manifest_sha, output):
     # The saved audit preserves original exclusions and private proposal details.
     # Triage revalidates the selected candidates through all existing hard guards.
     register = ed.triage_register(saved["register_assessment"], records, commitments, source)
-    proposed, withheld = ed.triage_notes(json.loads(saved["responses"]["notes"]))
     visible = {k: r for k, r in records.items() if len(r["text"]) <= ed.LOCAL_CHARS}
+    proposed, withheld = ed.triage_notes(json.loads(saved["responses"]["notes"]), visible)
     notes = ed.validate_notes(proposed, visible, source, reference_changes=withheld)
     for key in records.keys() - visible.keys():
         register["findings"].append({"code": "source_excerpt_coverage_review", "source_id": key})

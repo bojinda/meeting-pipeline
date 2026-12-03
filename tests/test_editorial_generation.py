@@ -97,6 +97,32 @@ class ResponseDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(result, "ollama_error_termination")
                 self.assertNotIn("SENTINEL", json.dumps(rows))
 
+    def test_ordinary_map_uses_response_validation_without_diagnostics(self):
+        valid = {"response": " A completed map. ", "done": True, "done_reason": "stop"}
+        cases = [
+            ({**valid, "response": "  "}, "ollama_empty_final_answer"),
+            ({**valid, "done": False}, "ollama_incomplete_response"),
+            ({**valid, "done": "true"}, "ollama_incomplete_response"),
+            ({**valid, "done_reason": "length"}, "ollama_generation_limit"),
+            ({**valid, "done_reason": "max_tokens"}, "ollama_generation_limit"),
+            ({**valid, "response": []}, "ollama_invalid_response"),
+            ([], "ollama_invalid_response"),
+        ]
+        with patch.object(engine.urllib.request, "urlopen") as direct:
+            for data, failure in cases:
+                with self.subTest(failure=failure), patch.object(engine, "managed_generate", return_value=data) as backend:
+                    with self.assertRaisesRegex(GenerationFailure, failure):
+                        engine.call_ollama("http://unused", "synthetic", "prompt")
+                    backend.assert_called_once()
+            with patch.object(engine, "managed_generate", return_value=valid):
+                self.assertEqual(engine.call_ollama("http://unused", "synthetic", "prompt"), "A completed map.")
+            direct.assert_not_called()
+        with patch.object(engine, "managed_generate", return_value=None), \
+                patch.object(engine.urllib.request, "urlopen", return_value=io.BytesIO(b"{")) as direct:
+            with self.assertRaisesRegex(GenerationFailure, "ollama_invalid_response"):
+                engine.call_ollama("http://unused", "synthetic", "prompt")
+            direct.assert_called_once()
+
 
 class EditorialContinuationTests(unittest.TestCase):
     def setUp(self):
@@ -230,6 +256,18 @@ class EditorialContinuationTests(unittest.TestCase):
                 self.assertTrue((output / cp.FILE).exists())
                 self.assertEqual(json.loads((output / ed.REVIEW).read_text())["status"], "review_hold")
                 self.assertNotIn("PRIVATE_TRACE_SENTINEL", "".join(p.read_text() for p in output.iterdir() if p.is_file()))
+
+    def test_ordinary_truncated_map_cannot_seal_checkpoint_or_start_editorial(self):
+        def backend(url, payload, timeout):
+            response = self.backend(url, payload, timeout)
+            self.assertNotIn("num_predict", payload["options"])
+            return {**response, "done_reason": "length"}
+
+        output = self.root / "truncated-map"
+        self.assertEqual(self.run_main(self.argv(output), backend=backend), 1)
+        self.assertEqual(len(self.payloads), 1)
+        for filename in ("chunk_summaries.jsonl", cp.FILE, ed.RESPONSE, "meeting-notes-draft.md"):
+            self.assertFalse((output / filename).exists())
 
     def test_checkpoint_identity_changed_maps_source_approval_configuration_and_code_fail_before_generation(self):
         original, record, original_stage = self.original()

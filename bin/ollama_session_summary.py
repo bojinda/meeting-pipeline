@@ -17,6 +17,7 @@ from meeting_postprocess.actions import filter_completed_request_tasks
 from meeting_postprocess.commitments import commitment_evidence, source_context_evidence
 from meeting_postprocess.motions import adjournment_announcements, correct_adjournment_roles
 from meeting_postprocess.normalization import prepare_text, clean_speaker_annotations
+from meeting_postprocess.ollama_response import GenerationFailure, classify, metadata
 from meeting_postprocess.qa import check_minutes, write_report, check_action_consistency, check_meeting_identity
 from meeting_postprocess.rendering import insert_recap, strip_chunk_references
 from meeting_postprocess.redaction import redact_chunks, write_private_redactions
@@ -78,33 +79,26 @@ def call_ollama(
             with urllib.request.urlopen(req, timeout=3600) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
-        if response_callback is None:
+        failure = ("ollama_invalid_response" if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError))
+                   else "ollama_transport_failure")
+        if response_callback is not None:
+            response_callback({**metadata(None, num_predict, thinking), "failure_category": failure})
+        elif failure == "ollama_transport_failure":
             raise
-        from meeting_postprocess.ollama_response import GenerationFailure, metadata
-        failure = "ollama_invalid_response" if isinstance(exc, json.JSONDecodeError) else "ollama_transport_failure"
-        response_callback({**metadata(None, num_predict, thinking), "failure_category": failure})
         raise GenerationFailure(failure) from None
 
+    info = metadata(data, num_predict, thinking)
+    failure = classify(data, info)
     if response_callback is not None:
-        from meeting_postprocess.ollama_response import GenerationFailure, metadata, classify
-        info = metadata(data, num_predict, thinking)
-        failure = classify(data, info)
         response_callback({**info, "failure_category": failure})
-        if failure:
-            raise GenerationFailure(failure)
+    if failure:
+        raise GenerationFailure(failure)
 
     if usage_callback is not None:
         usage_callback({"model": model, "num_ctx": num_ctx, "prompt_eval_count": data.get("prompt_eval_count") if type(data.get("prompt_eval_count")) is int else None,
                         "eval_count": data.get("eval_count") if type(data.get("eval_count")) is int else None,
                         "runtime_seconds": round(time.monotonic() - began, 3)})
-    if num_predict is not None and (
-        data.get("done_reason") in {"length", "max_tokens"}
-        or type(data.get("eval_count")) is int and data["eval_count"] >= num_predict
-    ):
-        raise ValueError("experimental_map_generation_limit")
-    if response_format is not None and data.get("done_reason") in {"length", "max_tokens"}:
-        raise ValueError("editorial_generation_limit")
-    return (data.get("response") or "").strip()
+    return data["response"].strip()
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -682,7 +676,8 @@ def main(default_profile: str | None = None, *, _args=None, _summary_dir=None, _
             )
         except Exception as exc:
             if args.meeting_notes:
-                print(f"[editorial] No usable draft; map generation failed for {chunk_id}", file=sys.stderr)
+                detail = f": {exc.category}" if isinstance(exc, GenerationFailure) else ""
+                print(f"[editorial] No usable draft; map generation failed for {chunk_id}{detail}", file=sys.stderr)
             else:
                 print(f"ERROR: Ollama map-stage failed for {chunk_id}: {exc}", file=sys.stderr)
             return 1
